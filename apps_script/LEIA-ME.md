@@ -30,11 +30,13 @@ service account: basta a pessoa conseguir rodar consultas no projeto
 ## Usar
 
 - **Controle Vibra > Atualizar agora**: reescreve as colunas A a O a partir do
-  CIGAM (O = NF de remessa da venda triangular) e preserva as colunas Q a V
+  CIGAM (O = NF de remessa da venda triangular) e preserva as colunas Q a X
   preenchidas pelo time. Numa planilha anterior à coluna "NF de remessa", a
   primeira atualização insere a coluna depois do local de entrega; numa
   anterior às colunas do operacional, insere "NF comodato Vibra" e "Data
-  instalação" depois do Status entrega. A aba **Listas** é regravada a cada
+  instalação" depois do Status entrega; numa anterior às colunas da NF
+  assinada, insere "Link Pipe NF assinada" (Emissão) e "NF assinada enviada"
+  (Financeiro) e regrava a fórmula da Próxima ação. A aba **Listas** é regravada a cada
   atualização com as etapas do script, e a aba **Importar operacional**, se
   tiver dados, completa o que está em branco e é limpa.
 - A coluna P (**Cliente final**) é fórmula: procura a filial Vibra + o nº do
@@ -53,11 +55,15 @@ service account: basta a pessoa conseguir rodar consultas no projeto
   "Pagos no período", as datas ficam em E1 e F1; sem datas, usa o mês atual.
   O filtro é o filtro comum da aba, igual pra todo mundo que está com a
   planilha aberta; **Todas as NFs** tira o filtro. **Atualizar o controle da
-  Vibra** (em aberto e entregues) também oculta as colunas fora de A, C, D,
-  F, G, H, I, J, O, P, R, S, V e W; qualquer outra opção mostra todas de novo.
+  Vibra** (próxima ação "Financeiro: cobrar Vibra") também oculta as colunas
+  fora de A, C, D, F, G, H, I, J, O, P, R, T, U, W, X e Y; qualquer outra
+  opção mostra todas de novo.
 - **Controle Vibra > Baixar em Excel o que está na tela** (ou o botão no
   painel): gera um `.xlsx` com o cabeçalho, as NFs visíveis no filtro, as
-  colunas visíveis e a linha de totais. O arquivo é montado no próprio script
+  colunas visíveis e a linha de totais (o link do Pipe fica de fora). Com o
+  filtro **Atualizar o controle da Vibra**, preenche antes a data de hoje em
+  "NF assinada enviada" nas NFs do arquivo que têm o link e estavam sem data.
+  O arquivo é montado no próprio script
   (um .xlsx é um zip de XMLs, `partesXlsx` + `Utilities.zip`), sem arquivo
   temporário no Drive e sem permissão nova.
 - **Controle Vibra > Filtros**: painel lateral com os mesmos filtros, atalhos
@@ -72,8 +78,9 @@ SUBTOTAL, que só conta as linhas visíveis no filtro. O filtro da aba vai até 
 última NF, pra linha de totais não ser escondida por ele; a cada atualização o
 script move a linha, ajusta o filtro e reaplica o filtro rápido de A1.
 
-O script só grava valores: a formatação, as listas suspensas e as fórmulas das
-colunas P, W e X (linha 2) já estão na planilha. Para refazer a formatação do
+O script só grava valores, mais a fórmula da Próxima ação (Z2), regravada a
+cada atualização: a formatação, as listas suspensas e as fórmulas das colunas P
+e Y (linha 2) já estão na planilha. Para refazer a formatação do
 zero, rode o extrator em Python (`controle_vibra.py`), que reaplica o layout.
 
 ## Erros comuns

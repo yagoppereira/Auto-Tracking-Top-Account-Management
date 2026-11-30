@@ -112,6 +112,9 @@ STATUS_ENTREGUES = ["Não instalado", "Não instalado, comodato assinado", "Agua
 # estão ok para cobrança ("Financeiro: cobrar Vibra") ficam de fora
 STATUS_PENDENTES_OPERACIONAL = ["A validar", "Não entregue", "Não instalado", "Aguardando comodato da Vibra", "Aguardando cliente assinar comodato",
                                 "Problema na entrega"]
+# comodato assinado: a NF assinada precisa estar no Pipe (link na planilha)
+# antes de ir pra cobrança, porque segue junto com o controle pra Vibra
+STATUS_COMODATO_ASSINADO = ["Não instalado, comodato assinado", "Comodato assinado"]
 # status da lista anterior -> etapa equivalente da esteira
 MIGRACAO_STATUS_ENTREGA = {
     "Aguardando entrega": "Não entregue",
@@ -120,6 +123,8 @@ MIGRACAO_STATUS_ENTREGA = {
 }
 ACAO_SEM_TITULO = "Financeiro: conferir título no CIGAM"
 ACAO_SEM_STATUS = "Preencher status entrega"
+ACAO_COBRAR_VIBRA = "Financeiro: cobrar Vibra"
+ACAO_ANEXAR_NF_ASSINADA = "Emissão: anexar NF assinada no Pipe"
 ACAO_ENCERRADA = "Encerrada"
 LOCAL_SEM_CADASTRO = "Cadastrar na aba Locais de entrega"
 
@@ -137,8 +142,10 @@ COLUNAS_INTERNAS = ["_cliente_remessa", "_codigo_remessa"]
 # todas as NFs, sem depender de rodar o extrator nem de alguém digitar
 COLUNA_CLIENTE_FINAL = "Cliente final"
 COLUNAS_EMISSAO = ["Status entrega", "NF comodato Vibra", "Data instalação", "Data entrega / NF assinada",
-                   "Obs. Emissão"]
-COLUNAS_FINANCEIRO = ["Obs. financeiro"]
+                   "Link Pipe NF assinada", "Obs. Emissão"]
+# "NF assinada enviada": data em que a NF assinada foi pra Vibra junto com o
+# controle (o Baixar em Excel da visão da Vibra preenche sozinho)
+COLUNAS_FINANCEIRO = ["NF assinada enviada", "Obs. financeiro"]
 COLUNAS_MANUAIS = COLUNAS_EMISSAO + COLUNAS_FINANCEIRO
 COLUNAS_FORMULA = ["Dias em atraso", "Próxima ação"]
 COLUNAS = COLUNAS_DW + [COLUNA_CLIENTE_FINAL] + COLUNAS_MANUAIS + COLUNAS_FORMULA
@@ -736,14 +743,20 @@ def formula_cliente_final() -> str:
     )
 
 
-def formula_proxima_acao() -> str:
+def formula_proxima_acao(separador: str = ";") -> str:
+    """Ação da etapa (aba Listas), exceto comodato assinado sem o link da NF
+    assinada no Pipe: aí ainda é com a Emissão. `separador` é o de
+    argumentos (";" na planilha pt_BR, "," no setFormula do Apps Script)."""
     a, k, o = _letra("NF"), _letra("Status financeiro"), _letra("Status entrega")
-    p = PRIMEIRA_LINHA_DADOS
+    u = _letra("Link Pipe NF assinada")
+    p, s = PRIMEIRA_LINHA_DADOS, separador
+    assinado = "+".join(f'({o}{p}:{o}="{status}")' for status in STATUS_COMODATO_ASSINADO)
     return (
-        f'={{"Próxima ação";ARRAYFORMULA(IF(LEN({a}{p}:{a});'
-        f'IF(({k}{p}:{k}="{STATUS_EM_ABERTO}")+({k}{p}:{k}="{STATUS_PAGO_PARCIAL}");'
-        f'IFERROR(VLOOKUP({o}{p}:{o};{ABA_LISTAS}!$A$2:$B$20;2;FALSE);"{ACAO_SEM_STATUS}");'
-        f'IF({k}{p}:{k}="{STATUS_SEM_TITULO}";"{ACAO_SEM_TITULO}";"{ACAO_ENCERRADA}"));))}}'
+        f'={{"Próxima ação";ARRAYFORMULA(IF(LEN({a}{p}:{a}){s}'
+        f'IF(({k}{p}:{k}="{STATUS_EM_ABERTO}")+({k}{p}:{k}="{STATUS_PAGO_PARCIAL}"){s}'
+        f'IF(({assinado})*(LEN({u}{p}:{u})=0){s}"{ACAO_ANEXAR_NF_ASSINADA}"{s}'
+        f'IFERROR(VLOOKUP({o}{p}:{o}{s}{ABA_LISTAS}!$A$2:$B$20{s}2{s}FALSE){s}"{ACAO_SEM_STATUS}")){s}'
+        f'IF({k}{p}:{k}="{STATUS_SEM_TITULO}"{s}"{ACAO_SEM_TITULO}"{s}"{ACAO_ENCERRADA}")){s}))}}'
     )
 
 
@@ -870,7 +883,8 @@ def valores_aba_resumo() -> list:
     ])
     linhas.append(["", "", "", ""])
     linhas.append(["Em aberto por próxima ação", "Qtd NFs", "", "Saldo em aberto (R$)"])
-    acoes = list(dict.fromkeys([acao for _, acao in STATUS_ENTREGA_ACAO] + [ACAO_SEM_STATUS, ACAO_SEM_TITULO]))
+    acoes = list(dict.fromkeys([acao for _, acao in STATUS_ENTREGA_ACAO]
+                               + [ACAO_ANEXAR_NF_ASSINADA, ACAO_SEM_STATUS, ACAO_SEM_TITULO]))
     inicio_acao = len(linhas) + 1
     for acao in acoes:
         r = len(linhas) + 1
@@ -938,6 +952,7 @@ LARGURAS = {
     "Status financeiro": 120, "Data pagamento / baixa": 110, "NF de devolução": 95, "Local de entrega (nº)": 80,
     "NF de remessa": 95, "NF comodato Vibra": 120, "Data instalação": 110,
     COLUNA_CLIENTE_FINAL: 250, "Status entrega": 170, "Data entrega / NF assinada": 120,
+    "Link Pipe NF assinada": 180, "NF assinada enviada": 110,
     "Obs. Emissão": 220, "Obs. financeiro": 300, "Dias em atraso": 80, "Próxima ação": 210,
 }
 
@@ -1032,7 +1047,8 @@ def requests_formatacao_controle(sheet_id: int, total_linhas: int, regras_condic
     centro = {"horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0"}}
     for nome in ("Valor (R$)", "Saldo em aberto (R$)"):
         req.append(_formato(dados(idx[nome], idx[nome] + 1), moeda, "userEnteredFormat.numberFormat"))
-    for nome in ("Emissão", "Vencimento", "Data pagamento / baixa", "Data instalação", "Data entrega / NF assinada"):
+    for nome in ("Emissão", "Vencimento", "Data pagamento / baixa", "Data instalação", "Data entrega / NF assinada",
+                 "NF assinada enviada"):
         req.append(_formato(dados(idx[nome], idx[nome] + 1), data,
                             "userEnteredFormat.numberFormat,userEnteredFormat.horizontalAlignment"))
     for nome in ("NF", "Dias em atraso"):
@@ -1061,7 +1077,7 @@ def requests_formatacao_controle(sheet_id: int, total_linhas: int, regras_condic
         "range": dados(idx["Status entrega"], idx["Status entrega"] + 1),
         "rule": {"condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": f"={ABA_LISTAS}!$A$2:$A$20"}]},
                  "strict": True, "showCustomUi": True}}})
-    for nome in ("Data instalação", "Data entrega / NF assinada"):
+    for nome in ("Data instalação", "Data entrega / NF assinada", "NF assinada enviada"):
         req.append({"setDataValidation": {
             "range": dados(idx[nome], idx[nome] + 1),
             "rule": {"condition": {"type": "DATE_IS_VALID"}, "strict": True,

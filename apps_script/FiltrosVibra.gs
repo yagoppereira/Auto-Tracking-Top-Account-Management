@@ -23,31 +23,39 @@
  */
 
 // visão "Atualizar o controle da Vibra": só as colunas que interessam pra
-// atualizar o controle (A, C, D, F, G, H, I, J, O, P, R, T, V e W). Achadas pelo
-// nome do cabeçalho; as outras ficam ocultas até escolher outro filtro. A
-// data de instalação é só do operacional: a Vibra não precisa dela.
+// atualizar o controle (A, C, D, F, G, H, I, J, O, P, R, T, U, W, X e Y).
+// Achadas pelo nome do cabeçalho; as outras ficam ocultas até escolher outro
+// filtro. A data de instalação é só do operacional: a Vibra não precisa dela.
 const COLUNAS_CONTROLE_VIBRA = [
   'NF', 'Emissão', 'Vencimento', 'Saldo em aberto (R$)', 'Nº Pedido Vibra', 'Filial Vibra (CNPJ)',
   'Tipo de NF', 'Material', 'NF de remessa', 'Cliente final', 'NF comodato Vibra',
-  'Data entrega / NF assinada', 'Obs. financeiro', 'Dias em atraso',
+  'Data entrega / NF assinada', 'Link Pipe NF assinada', 'NF assinada enviada', 'Obs. financeiro', 'Dias em atraso',
 ];
+// o link do Pipe é interno: fica à vista pro Financeiro pegar as NFs
+// assinadas, mas não vai no Excel que segue pra Vibra
+const COLUNAS_FORA_DO_EXCEL = ['Link Pipe NF assinada'];
+// ações da Emissão na coluna Próxima ação (filtro "Aguardando a Emissão")
+const ACOES_EMISSAO = STATUS_ENTREGA_ACAO.map(([, acao]) => acao)
+  .filter((acao, i, todas) => acao.startsWith('Emissão') && todas.indexOf(acao) === i)
+  .concat([ACAO_ANEXAR_NF_ASSINADA]);
 
 // visão da Emissão ("Aguardando a Emissão"): esconde o que não ajuda a
-// validar a entrega (B, C, D, E, H, K, L, M e N); o resto fica à vista
+// validar a entrega (B, C, D, E, H, K, L, M, N e a NF assinada enviada,
+// que é do Financeiro e só vem depois); o resto fica à vista
 const COLUNAS_OCULTAS_EMISSAO = [
   'Série', 'Emissão', 'Vencimento', 'Valor (R$)', 'Filial Vibra (CNPJ)', 'Status financeiro',
-  'Data pagamento / baixa', 'NF de devolução', 'Local de entrega (nº)',
+  'Data pagamento / baixa', 'NF de devolução', 'Local de entrega (nº)', 'NF assinada enviada',
 ];
 
 const FILTROS_VIBRA = {
   controle_vibra: {
     rotulo: 'Atualizar o controle da Vibra',
-    titulo: 'Atualizar o controle da Vibra (em aberto e entregues)',
+    titulo: 'Atualizar o controle da Vibra (em aberto, liberadas para cobrança e com a NF assinada no Pipe)',
     colunas: COLUNAS_CONTROLE_VIBRA,
-    condicoes: () => [
-      { coluna: 'Status financeiro', em: [STATUS_EM_ABERTO, STATUS_PAGO_PARCIAL] },
-      { coluna: 'Status entrega', em: STATUS_ENTREGUES },
-    ],
+    // o que sai daqui vai pra Vibra junto com as NFs assinadas: só entra NF
+    // com a próxima ação "Financeiro: cobrar Vibra" (em aberto, comodato
+    // assinado e com o link no Pipe, ou "Não se aplica")
+    condicoes: () => [{ coluna: 'Próxima ação', em: [ACAO_COBRAR_VIBRA] }],
   },
   pendentes_pagamento: {
     rotulo: 'Pendentes de pagamento',
@@ -75,12 +83,10 @@ const FILTROS_VIBRA = {
     rotulo: 'Aguardando a Emissão',
     titulo: 'Aguardando a Emissão (entrega, instalação ou comodato pendente)',
     ocultas: COLUNAS_OCULTAS_EMISSAO,
-    // só o que ainda depende do operacional para a Vibra pagar: sai a NF já
-    // paga (ou encerrada) e a que já está ok para cobrança
-    condicoes: () => [
-      { coluna: 'Status entrega', em: STATUS_PENDENTES_OPERACIONAL },
-      { coluna: 'Status financeiro', em: [STATUS_EM_ABERTO, STATUS_PAGO_PARCIAL] },
-    ],
+    // só o que ainda depende do operacional para a Vibra pagar, pela Próxima
+    // ação (que já é "Encerrada" pra NF paga): inclui o comodato assinado
+    // ainda sem o link da NF assinada no Pipe
+    condicoes: () => [{ coluna: 'Próxima ação', em: ACOES_EMISSAO }],
   },
   pagos: {
     rotulo: 'Pagos',
@@ -442,7 +448,11 @@ function abrirDownloadExcel() {
   SpreadsheetApp.getUi().showModalDialog(html, 'Baixar em Excel');
 }
 
-/** {nome, base64, nfs}: o .xlsx do que está visível na aba de controle. */
+/** {nome, base64, nfs, enviadas}: o .xlsx do que está visível na aba de
+ * controle. Na visão "Atualizar o controle da Vibra", baixar = mandar pra
+ * Vibra com as NFs assinadas: as NFs do arquivo que têm o link da NF
+ * assinada e ainda estão sem "NF assinada enviada" ganham a data de hoje
+ * (`enviadas` = quantas), e o arquivo já sai com essa data. */
 function gerarExcelFiltrado() {
   const aba = abaControle_();
   const totais = linhasDeTotal_(aba);
@@ -450,10 +460,16 @@ function gerarExcelFiltrado() {
   const linhaTotal = totais.length ? totais[0] : null;
   const ultimaNf = linhaTotal ? linhaTotal - 1 : aba.getLastRow();
   const nCol = Math.min(aba.getLastColumn(), COLUNAS_PLANILHA.length);
+  const visaoVibra = texto_(aba.getRange(1, 1).getValue()) === FILTROS_VIBRA.controle_vibra.rotulo;
+  const enviadas = visaoVibra ? marcarNfAssinadaEnviada_(aba, ultimaNf) : 0;
   const valores = aba.getRange(cabecalho, 1, (linhaTotal || ultimaNf) - cabecalho + 1, nCol).getValues();
 
   const colunas = [];
-  for (let c = 1; c <= nCol; c++) if (!aba.isColumnHiddenByUser(c)) colunas.push(c - 1);
+  for (let c = 1; c <= nCol; c++) {
+    if (!aba.isColumnHiddenByUser(c) && COLUNAS_FORA_DO_EXCEL.indexOf(texto_(valores[0][c - 1])) < 0) {
+      colunas.push(c - 1);
+    }
+  }
   const linhas = [];
   for (let r = PRIMEIRA_LINHA_DADOS; r <= ultimaNf; r++) {
     const linha = valores[r - cabecalho];
@@ -466,7 +482,32 @@ function gerarExcelFiltrado() {
   const nome = `Controle Vibra ${Utilities.formatDate(new Date(), fusoDaPlanilha_(), 'yyyy-MM-dd')}.xlsx`;
   const blobs = Object.keys(partes).map(caminho => Utilities.newBlob(partes[caminho], 'application/xml', caminho));
   const zip = Utilities.zip(blobs, nome);
-  return { nome: nome, base64: Utilities.base64Encode(zip.getBytes()), nfs: linhas.length };
+  return { nome: nome, base64: Utilities.base64Encode(zip.getBytes()), nfs: linhas.length, enviadas: enviadas };
+}
+
+/** Data de hoje em "NF assinada enviada" nas NFs visíveis no filtro que têm
+ * o link da NF assinada e ainda estão sem data. Grava célula a célula: linha
+ * oculta pelo filtro perde as datas num setValues da coluna inteira. */
+function marcarNfAssinadaEnviada_(aba, ultimaNf) {
+  const n = ultimaNf - PRIMEIRA_LINHA_DADOS + 1;
+  if (n <= 0) return 0;
+  const cabecalho = aba.getRange(PRIMEIRA_LINHA_DADOS - 1, 1, 1, aba.getLastColumn()).getDisplayValues()[0];
+  const enviada = cabecalho.indexOf('NF assinada enviada') + 1;
+  const link = cabecalho.indexOf('Link Pipe NF assinada') + 1;
+  if (!enviada || !link) return 0;
+  const nfs = aba.getRange(PRIMEIRA_LINHA_DADOS, 1, n, 1).getValues();
+  const links = aba.getRange(PRIMEIRA_LINHA_DADOS, link, n, 1).getValues();
+  const datas = aba.getRange(PRIMEIRA_LINHA_DADOS, enviada, n, 1).getValues();
+  const hoje = dataBr_(Utilities.formatDate(new Date(), fusoDaPlanilha_(), 'yyyy-MM-dd'));
+  let marcadas = 0;
+  for (let i = 0; i < n; i++) {
+    const r = PRIMEIRA_LINHA_DADOS + i;
+    if (!texto_(nfs[i][0]) || !texto_(links[i][0]) || texto_(datas[i][0]) || aba.isRowHiddenByFilter(r)) continue;
+    aba.getRange(r, enviada).setValue(hoje);
+    marcadas++;
+  }
+  if (marcadas) SpreadsheetApp.flush();
+  return marcadas;
 }
 
 const XLSX_CURRENCY = '"R$ "#,##0.00';
@@ -633,7 +674,8 @@ const HTML_PAINEL_FILTROS = `<!DOCTYPE html>
 <body>
   <button class="excel" onclick="baixarExcel()">⬇ Baixar em Excel o que está na tela</button>
   <button class="filtro especial" onclick="aplicar('controle_vibra')">Atualizar o controle da Vibra
-    <small>Em aberto com material entregue (ou não se aplica), só com as colunas A, C, D, F, G, H, I, J, O, P, R, S, T, V e W.
+    <small>Em aberto liberadas para cobrança (comodato assinado com a NF assinada no Pipe, ou não se aplica),
+    só com as colunas A, C, D, F, G, H, I, J, O, P, R, T, U, W, X e Y. Baixar em Excel marca a NF assinada enviada.
     Escolha outro filtro ou "Mostrar todas" para voltar as colunas</small></button>
 
   <h3>Financeiro</h3>
@@ -659,8 +701,8 @@ const HTML_PAINEL_FILTROS = `<!DOCTYPE html>
 
   <h3>Emissão</h3>
   <button class="filtro" onclick="aplicar('aguardando_emissao')">Aguardando a Emissão
-    <small>Entrega, instalação ou comodato pendentes, só de NF em aberto e ainda não ok para cobrança.
-    Esconde as colunas B, C, D, E, H, K, L, M e N</small></button>
+    <small>Entrega, instalação, comodato ou link da NF assinada no Pipe pendentes, só de NF em aberto.
+    Esconde as colunas B, C, D, E, H, K, L, M, N e W</small></button>
 
   <h3>Outros</h3>
   <button class="filtro" onclick="aplicar('encerradas_sem_pagamento')">Canceladas, devolvidas e abatidas
@@ -693,6 +735,7 @@ const HTML_PAINEL_FILTROS = `<!DOCTYPE html>
     google.script.run.withSuccessHandler(r => {
       baixarArquivo(r);
       document.getElementById('resultado').innerHTML = '<b>' + r.nome + '</b>' + r.nfs + ' NF(s) no arquivo. '
+        + (r.enviadas ? r.enviadas + ' marcada(s) com NF assinada enviada hoje. ' : '')
         + 'Se o download não começou, <a id="baixar" href="#">clique aqui</a>.';
       document.getElementById('baixar').onclick = e => { e.preventDefault(); baixarArquivo(r); };
     }).withFailureHandler(erro).gerarExcelFiltrado();
@@ -749,6 +792,7 @@ const HTML_DOWNLOAD_EXCEL = `<!DOCTYPE html>
   google.script.run.withSuccessHandler(r => {
     baixar(r);
     document.getElementById('msg').innerHTML = '<b>' + r.nome + '</b><br>' + r.nfs + ' NF(s). '
+      + (r.enviadas ? r.enviadas + ' marcada(s) com NF assinada enviada hoje. ' : '')
       + 'Se o download não começou, <a id="link" href="#">clique aqui</a>.';
     document.getElementById('link').onclick = e => { e.preventDefault(); baixar(r); };
   }).withFailureHandler(e => {

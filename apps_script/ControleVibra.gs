@@ -78,6 +78,14 @@ const STATUS_ENTREGUES = ['Não instalado', 'Não instalado, comodato assinado',
 // ainda tem etapa do operacional (filtro "Aguardando a Emissão"); as que já
 // estão ok para cobrança ("Financeiro: cobrar Vibra") ficam de fora
 const STATUS_PENDENTES_OPERACIONAL = ['A validar', 'Não entregue', 'Não instalado', 'Aguardando comodato da Vibra', 'Aguardando cliente assinar comodato', 'Problema na entrega'];
+// comodato assinado: a NF assinada precisa estar no Pipe (link na planilha)
+// antes de ir pra cobrança, porque segue junto com o controle pra Vibra
+const STATUS_COMODATO_ASSINADO = ['Não instalado, comodato assinado', 'Comodato assinado'];
+const ACAO_SEM_TITULO = 'Financeiro: conferir título no CIGAM';
+const ACAO_SEM_STATUS = 'Preencher status entrega';
+const ACAO_ENCERRADA = 'Encerrada';
+const ACAO_COBRAR_VIBRA = 'Financeiro: cobrar Vibra';
+const ACAO_ANEXAR_NF_ASSINADA = 'Emissão: anexar NF assinada no Pipe';
 // status da lista anterior -> etapa equivalente da esteira
 const MIGRACAO_STATUS_ENTREGA = {
   'Aguardando entrega': 'Não entregue',
@@ -97,7 +105,9 @@ const CABECALHO_LOCAIS = [
 // O é fórmula (cliente final pela aba Locais de entrega); P a S são do time
 const COLUNA_CLIENTE_FINAL = 'Cliente final';
 const COLUNAS_MANUAIS = ['Status entrega', 'NF comodato Vibra', 'Data instalação', 'Data entrega / NF assinada',
-  'Obs. Emissão', 'Obs. financeiro'];
+  'Link Pipe NF assinada', 'Obs. Emissão', 'NF assinada enviada', 'Obs. financeiro'];
+// colunas de data do time (formato e validação de data)
+const COLUNAS_DATA_MANUAIS = ['Data instalação', 'Data entrega / NF assinada', 'NF assinada enviada'];
 // coluna que a Emissão preenchia à mão antes de virar fórmula: o que foi
 // digitado e não bate com a aba Locais de entrega vai pra Obs. Emissão
 const COLUNA_CLIENTE_FINAL_DIGITADO = 'Cliente final / local de entrega';
@@ -463,7 +473,7 @@ function aplicarValidacoesManuais_(aba, qtd) {
   faixa('Status entrega').setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInRange(SpreadsheetApp.getActive().getRange(`${ABA_LISTAS}!$A$2:$A$20`), true)
     .setAllowInvalid(false).build());
-  ['Data instalação', 'Data entrega / NF assinada'].forEach(nome => faixa(nome).setDataValidation(
+  COLUNAS_DATA_MANUAIS.forEach(nome => faixa(nome).setDataValidation(
     SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false)
       .setHelpText('Informe uma data (dd/mm/aaaa)').build()));
 }
@@ -553,7 +563,7 @@ function migrarLayout_(aba) {
   const garantir = (nome, depoisDe, largura, data) => {
     const atual = cabecalho();
     const posicao = atual.indexOf(depoisDe);
-    if (atual.indexOf(nome) >= 0 || posicao < 0) return;
+    if (atual.indexOf(nome) >= 0 || posicao < 0) return false;
     aba.insertColumnAfter(posicao + 1);
     const coluna = posicao + 2;
     aba.getRange(linhaCabecalho, coluna).setValue(nome);
@@ -564,6 +574,7 @@ function migrarLayout_(aba) {
       dados.setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false)
         .setHelpText('Informe uma data (dd/mm/aaaa)').build());
     }
+    return true;
   };
   // "Situação NF assinada" foi criada por uma versão intermediária do script
   // e trocada por "Data instalação": sai se estiver vazia
@@ -577,6 +588,12 @@ function migrarLayout_(aba) {
   // colunas da planilha do operacional, no bloco da Emissão
   garantir('NF comodato Vibra', 'Status entrega', 120, false);
   garantir('Data instalação', 'NF comodato Vibra', 110, true);
+  // link da NF assinada no Pipe (Emissão) e data em que ela foi pra Vibra
+  // (Financeiro): com a coluna nova no começo do bloco do Financeiro, a
+  // faixa "Financeiro preenche" da linha 1 é refeita
+  const link = garantir('Link Pipe NF assinada', 'Data entrega / NF assinada', 180, false);
+  const enviada = garantir('NF assinada enviada', 'Obs. Emissão', 110, true);
+  if (link || enviada) refazerGruposLinha1_(aba, cabecalho());
   // NF comodato é texto livre: tira a lista suspensa que a coluna possa ter
   // herdado do Status entrega numa migração anterior
   const comodato = cabecalho().indexOf('NF comodato Vibra');
@@ -584,6 +601,61 @@ function migrarLayout_(aba) {
     aba.getRange(PRIMEIRA_LINHA_DADOS, comodato + 1, aba.getMaxRows() - PRIMEIRA_LINHA_DADOS + 1, 1)
       .clearDataValidations().setNumberFormat('@');
   }
+  gravarFormulaProximaAcao_(aba, cabecalho());
+}
+
+/** Faixas "Emissão preenche" e "Financeiro preenche" da linha 1 sobre as
+ * colunas de cada bloco (a coluna inserida no limite de uma mesclagem não
+ * entra nela sozinha). */
+function refazerGruposLinha1_(aba, cabecalho) {
+  const blocos = [
+    ['Status entrega', 'Obs. Emissão', 'Emissão preenche', '#fff2cc'],
+    ['NF assinada enviada', 'Obs. financeiro', 'Financeiro preenche', '#ddebf7'],
+  ];
+  const posicoes = blocos.map(([de, ate]) => [cabecalho.indexOf(de) + 1, cabecalho.indexOf(ate) + 1]);
+  if (posicoes.some(([de, ate]) => !de || !ate || ate < de)) return;
+  const inicio = posicoes[0][0];
+  const fim = posicoes[posicoes.length - 1][1];
+  aba.getRange(1, inicio, 1, fim - inicio + 1).breakApart();
+  blocos.forEach(([, , rotulo, fundo], i) => {
+    const [de, ate] = posicoes[i];
+    const faixa = aba.getRange(1, de, 1, ate - de + 1);
+    faixa.clearContent();
+    if (ate > de) faixa.merge();
+    faixa.setValue(rotulo).setBackground(fundo).setFontColor('#000000').setFontWeight('bold')
+      .setHorizontalAlignment('center');
+  });
+}
+
+/** Próxima ação (mesma fórmula de controle_vibra.py), com o separador de
+ * argumentos informado. */
+function formulaProximaAcao(separador) {
+  const s = separador;
+  const p = PRIMEIRA_LINHA_DADOS;
+  const [a, k, o, u] = ['NF', 'Status financeiro', 'Status entrega', 'Link Pipe NF assinada'].map(letraDe_);
+  const assinado = STATUS_COMODATO_ASSINADO.map(status => `(${o}${p}:${o}="${status}")`).join('+');
+  return `={"Próxima ação";ARRAYFORMULA(IF(LEN(${a}${p}:${a})${s}`
+    + `IF((${k}${p}:${k}="${STATUS_EM_ABERTO}")+(${k}${p}:${k}="${STATUS_PAGO_PARCIAL}")${s}`
+    + `IF((${assinado})*(LEN(${u}${p}:${u})=0)${s}"${ACAO_ANEXAR_NF_ASSINADA}"${s}`
+    + `IFERROR(VLOOKUP(${o}${p}:${o}${s}${ABA_LISTAS}!$A$2:$B$20${s}2${s}FALSE)${s}"${ACAO_SEM_STATUS}"))${s}`
+    + `IF(${k}${p}:${k}="${STATUS_SEM_TITULO}"${s}"${ACAO_SEM_TITULO}"${s}"${ACAO_ENCERRADA}"))${s}))}`;
+}
+
+/** Regrava a fórmula da Próxima ação (linha 2) a cada atualização, pra
+ * planilha seguir a regra do script. Vai com "," (formato do Apps Script);
+ * se a planilha não aceitar, com ";" (pt_BR). Só roda no layout atual. */
+function gravarFormulaProximaAcao_(aba, cabecalho) {
+  const coluna = cabecalho.indexOf('Próxima ação') + 1;
+  if (!coluna || cabecalho.slice(0, COLUNAS_PLANILHA.length).join('|') !== COLUNAS_PLANILHA.join('|')) return;
+  const celula = aba.getRange(PRIMEIRA_LINHA_DADOS - 1, coluna);
+  try {
+    celula.setFormula(formulaProximaAcao(','));
+    SpreadsheetApp.flush();
+    if (!String(celula.getDisplayValue()).startsWith('#')) return;
+  } catch (erro) {
+    // segue para o ";"
+  }
+  celula.setFormula(formulaProximaAcao(';'));
 }
 
 /** Aba Listas: status de entrega com a próxima ação (lista suspensa e

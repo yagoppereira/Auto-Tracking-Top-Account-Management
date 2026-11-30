@@ -12,7 +12,8 @@ const codigo = ['ControleVibra.gs', 'FiltrosVibra.gs']
   .map(nome => fs.readFileSync(__dirname + '/../apps_script/' + nome, 'utf8')).join('\n');
 vm.runInContext(codigo + '\nthis.__api = {montarTabela, linhasParaPlanilha, locaisSemCadastro, lerLocaisEntrega, '
   + 'SQL_NOTAS_VIBRA, linhaTotal, valoresAbaListas, FILTROS_VIBRA, formulaFiltro, resumirFiltro, OPCOES_FILTRO_RAPIDO, opcaoDoRotulo, '
-  + 'textoResumo, colunasAOcultar, COLUNAS_CONTROLE_VIBRA, partesXlsx, colunasVisiveis};', contexto);
+  + 'textoResumo, colunasAOcultar, COLUNAS_CONTROLE_VIBRA, partesXlsx, colunasVisiveis, formulaProximaAcao, '
+  + 'COLUNAS_PLANILHA};', contexto);
 const api = contexto.__api;
 
 const entrada = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -46,6 +47,8 @@ if (entrada.xlsx) {
     ocultas_emissao: api.colunasAOcultar(api.colunasVisiveis(api.FILTROS_VIBRA.aguardando_emissao, colunas),
       colunas, Object.keys(colunas).length),
     ocultas_pagos: api.colunasVisiveis(api.FILTROS_VIBRA.pagos, colunas),
+    proxima_acao: [',', ';'].map(s => api.formulaProximaAcao(s)),
+    colunas_planilha: Array.from(api.COLUNAS_PLANILHA),
   }));
 } else if (entrada.somente_sql) {
   process.stdout.write(JSON.stringify({ sql: api.SQL_NOTAS_VIBRA }));

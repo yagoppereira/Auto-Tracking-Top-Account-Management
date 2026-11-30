@@ -129,9 +129,22 @@ def test_mesmas_celulas_sem_planilha_anterior():
 # ----------------------------------------------------------------------------
 # Painel de filtros (apps_script/FiltrosVibra.gs)
 # ----------------------------------------------------------------------------
-def _linha_planilha(nf, status, entrega="", pagamento=None, atraso="", valor=100.0, saldo=""):
-    """Linha como o getValues devolve da aba de controle (A a U)."""
+def _proxima_acao(status, entrega, link):
+    """O que a fórmula da Próxima ação mostra (a planilha compara texto sem
+    diferenciar maiúsculas)."""
+    if status.lower() in (cv.STATUS_EM_ABERTO.lower(), cv.STATUS_PAGO_PARCIAL.lower()):
+        if entrega in cv.STATUS_COMODATO_ASSINADO and not link:
+            return cv.ACAO_ANEXAR_NF_ASSINADA
+        acoes = {s.lower(): acao for s, acao in cv.STATUS_ENTREGA_ACAO}
+        return acoes.get(entrega.lower(), cv.ACAO_SEM_STATUS)
+    return cv.ACAO_SEM_TITULO if status == cv.STATUS_SEM_TITULO else cv.ACAO_ENCERRADA
+
+
+def _linha_planilha(nf, status, entrega="", pagamento=None, atraso="", valor=100.0, saldo="", link=""):
+    """Linha como o getValues devolve da aba de controle (A a Z)."""
     linha = [""] * len(cv.COLUNAS)
+    linha[cv.COLUNAS.index("Link Pipe NF assinada")] = link
+    linha[cv.COLUNAS.index("Próxima ação")] = _proxima_acao(status, entrega, link)
     linha[cv.COLUNAS.index("NF")] = nf
     linha[cv.COLUNAS.index("Status financeiro")] = status
     linha[cv.COLUNAS.index("Status entrega")] = entrega
@@ -144,7 +157,7 @@ def _linha_planilha(nf, status, entrega="", pagamento=None, atraso="", valor=100
 
 def _filtros():
     linhas = [
-        _linha_planilha(1, "Em aberto", "Comodato assinado", atraso=12, saldo=100.0),
+        _linha_planilha(1, "Em aberto", "Comodato assinado", atraso=12, saldo=100.0, link="https://pipe/1"),
         _linha_planilha(2, "Pago parcial", "Não se aplica", valor=200.0, saldo=150.0),
         _linha_planilha(3, "Em aberto", "A validar", atraso=40, saldo=100.0),
         _linha_planilha(4, "Sem título", ""),
@@ -154,6 +167,7 @@ def _filtros():
         _linha_planilha(8, "Devolvida", "A validar", pagamento="2026-09-10"),
         _linha_planilha(9, "Cancelada", ""),
         _linha_planilha(10, "em aberto", "não se aplica", saldo=100.0),  # planilha ignora maiúsculas
+        _linha_planilha(11, "Em aberto", "Não instalado, comodato assinado"),  # sem o link da NF assinada
     ]
     colunas = {nome: i for i, nome in enumerate(cv.COLUNAS)}
     return _rodar_node({"filtros": {"colunas": colunas, "linhas": linhas, "de": "2026-09-01",
@@ -164,23 +178,24 @@ def test_filtros_contam_as_nfs_de_cada_condicao():
     saida = _filtros()
     contagem = {opcao: r["resumo"]["nfs"] for opcao, r in saida.items()}
     assert contagem == {
-        "controle_vibra": 3,            # em aberto/parcial e entregues (ou não se aplica): 1, 2 e 10
-        "pendentes_pagamento": 4,       # 1, 2, 3 e 10: todo título em aberto ou pago em parte
-        "pendentes_entregues": 3,       # 1, 2 e 10: com entrega concluída ou não se aplica
+        "controle_vibra": 3,            # liberadas para cobrança: 1 (com link), 2 e 10; a 11 ainda sem link
+        "pendentes_pagamento": 5,       # 1, 2, 3, 10 e 11: todo título em aberto ou pago em parte
+        "pendentes_entregues": 4,       # 1, 2, 10 e 11: com entrega concluída ou não se aplica
         "pendentes_entregues_atraso": 1,  # só a 1 tem dias em atraso
-        "aguardando_emissao": 1,        # só a 3 (a validar); a 6 já foi paga, a 8 é devolvida e a 1 está ok para cobrança
+        "aguardando_emissao": 2,        # 3 (a validar) e 11 (falta o link); a 6 já foi paga, a 8 é devolvida
         "pagos": 3,
         "pagos_periodo": 2,             # 08/09 e 30/09 (o fim do período entra); 01/10 fica fora
         "encerradas_sem_pagamento": 2,  # devolvida e cancelada
     }
-    k, p = cv._letra("Status financeiro"), cv._letra("Status entrega")
-    # sai a NF já paga e a que está ok para cobrança ("Não instalado, comodato assinado")
+    z = cv._letra("Próxima ação")
+    assert saida["controle_vibra"]["formula"] == f'=(((${z}3="Financeiro: cobrar Vibra")+0>0)*1)>0'
     assert saida["aguardando_emissao"]["formula"] == (
-        f'=(((${p}3="A validar")+(${p}3="Não entregue")+(${p}3="Não instalado")'
-        f'+(${p}3="Aguardando comodato da Vibra")+(${p}3="Aguardando cliente assinar comodato")'
-        f'+(${p}3="Problema na entrega")+0>0)*((${k}3="Em aberto")+(${k}3="Pago parcial")+0>0)*1)>0')
-    assert saida["pendentes_pagamento"]["resumo"] == {"nfs": 4, "valor": 500, "saldo": 450}
-    assert saida["pendentes_entregues"]["resumo"] == {"nfs": 3, "valor": 400, "saldo": 350}
+        f'=(((${z}3="Emissão: confirmar entrega")+(${z}3="Emissão: acompanhar entrega")'
+        f'+(${z}3="Emissão: acompanhar instalação")+(${z}3="Emissão: cobrar comodato da Vibra")'
+        f'+(${z}3="Emissão: obter assinatura do comodato")+(${z}3="Emissão: resolver entrega")'
+        f'+(${z}3="Emissão: anexar NF assinada no Pipe")+0>0)*1)>0')
+    assert saida["pendentes_pagamento"]["resumo"] == {"nfs": 5, "valor": 600, "saldo": 450}
+    assert saida["pendentes_entregues"]["resumo"] == {"nfs": 4, "valor": 500, "saldo": 350}
 
 
 def test_formula_do_filtro_usa_as_colunas_do_layout_e_nao_depende_da_localidade():
@@ -220,9 +235,10 @@ def test_atualizar_o_controle_da_vibra_mostra_so_as_colunas_pedidas():
     ocultas = {cv._letra(cv.COLUNAS[inicio - 1 + i])
                for inicio, quantidade in saida["ocultas_controle_vibra"] for i in range(quantidade)}
     visiveis = {cv._letra(nome) for nome in cv.COLUNAS} - ocultas
-    assert visiveis == set("ACDFGHIJOPRTVW")  # O remessa, R comodato, T NF assinada; S (instalação) não
+    # O remessa, R comodato, T NF assinada, U link no Pipe, W NF assinada enviada; S (instalação) não
+    assert visiveis == set("ACDFGHIJOPRTUWXY")
     # faixas contíguas: uma chamada de ocultar por faixa
-    assert saida["ocultas_controle_vibra"] == [[2, 1], [5, 1], [11, 4], [17, 1], [19, 1], [21, 1], [24, 1]]
+    assert saida["ocultas_controle_vibra"] == [[2, 1], [5, 1], [11, 4], [17, 1], [19, 1], [22, 1], [26, 1]]
 
 
 
@@ -240,13 +256,14 @@ def test_excel_do_filtrado_tem_so_as_linhas_e_colunas_visiveis(tmp_path):
     linha[cv.COLUNAS.index("Material")] = "1x LICENCIAMENTO & <suporte>"
     linha[cv.COLUNAS.index("Status financeiro")] = "Em aberto"  # coluna oculta: não vai
     linha[cv.COLUNAS.index("Dias em atraso")] = 116
+    linha[cv.COLUNAS.index("NF assinada enviada")] = {"data": "2026-11-30"}
     total = [""] * len(cabecalho)
     total[cv.COLUNAS.index("Série")] = "TOTAL"
     total[cv.COLUNAS.index("Emissão")] = 1
     total[cv.COLUNAS.index("Saldo em aberto (R$)")] = 4561.68
     total[cv.COLUNAS.index("Material")] = 4561.68
-    # colunas da visão "Atualizar o controle da Vibra": A C D F G H I J O S T
-    colunas = [cv.COLUNAS.index(cv.COLUNAS[ord(l) - 65]) for l in "ACDFGHIJOPRSTVW"]
+    # colunas da visão "Atualizar o controle da Vibra" menos o link do Pipe (U), que não vai pro Excel
+    colunas = [cv.COLUNAS.index(cv.COLUNAS[ord(l) - 65]) for l in "ACDFGHIJOPRTWXY"]
     partes = _rodar_node({"xlsx": {"cabecalho": cabecalho, "linhas": [linha], "total": total,
                                    "colunas": colunas, "larguras": [70] * len(colunas)}})
 
@@ -260,11 +277,11 @@ def test_excel_do_filtrado_tem_so_as_linhas_e_colunas_visiveis(tmp_path):
 
     assert linhas[0] == ["NF", "Emissão", "Vencimento", "Saldo em aberto (R$)", "Nº Pedido Vibra",
                          "Filial Vibra (CNPJ)", "Tipo de NF", "Material", "NF de remessa", "Cliente final",
-                         "NF comodato Vibra", "Data instalação", "Data entrega / NF assinada", "Obs. financeiro",
-                         "Dias em atraso"]
+                         "NF comodato Vibra", "Data entrega / NF assinada", "NF assinada enviada",
+                         "Obs. financeiro", "Dias em atraso"]
     nf = dict(zip(linhas[0], linhas[1]))
     assert nf["NF"] == 21903 and nf["Saldo em aberto (R$)"] == 4561.68 and nf["Dias em atraso"] == 116
-    assert nf["Emissão"] == datetime(2026, 5, 26)
+    assert nf["Emissão"] == datetime(2026, 5, 26) and nf["NF assinada enviada"] == datetime(2026, 11, 30)
     assert nf["Material"] == "1x LICENCIAMENTO & <suporte>"
     assert "Em aberto" not in linhas[1]
     totais = dict(zip(linhas[0], linhas[2]))
@@ -276,13 +293,20 @@ def test_excel_do_filtrado_tem_so_as_linhas_e_colunas_visiveis(tmp_path):
     assert aba["A1"].font.b and aba.freeze_panes == "A2"
 
 
-def test_aguardando_a_emissao_esconde_b_c_d_e_h_k_l_m_n():
+def test_proxima_acao_e_layout_iguais_nas_duas_versoes():
+    colunas = {nome: i for i, nome in enumerate(cv.COLUNAS)}
+    saida = _rodar_node({"filtros": {"colunas": colunas, "linhas": [], "de": "2026-09-01", "ate": "2026-09-30"}})
+    assert saida["colunas_planilha"] == cv.COLUNAS
+    assert saida["proxima_acao"] == [cv.formula_proxima_acao(","), cv.formula_proxima_acao(";")]
+
+
+def test_aguardando_a_emissao_esconde_b_c_d_e_h_k_l_m_n_w():
     colunas = {nome: i for i, nome in enumerate(cv.COLUNAS)}
     saida = _rodar_node({"filtros": {"colunas": colunas, "linhas": [], "de": "2026-09-01", "ate": "2026-09-30"}})
     ocultas = {cv._letra(cv.COLUNAS[inicio - 1 + i])
                for inicio, quantidade in saida["ocultas_emissao"] for i in range(quantidade)}
-    assert ocultas == set("BCDEHKLMN")
-    assert saida["ocultas_emissao"] == [[2, 4], [8, 1], [11, 4]]
+    assert ocultas == set("BCDEHKLMNW")  # W: NF assinada enviada, do Financeiro
+    assert saida["ocultas_emissao"] == [[2, 4], [8, 1], [11, 4], [23, 1]]
     assert saida["ocultas_pagos"] is None  # os outros filtros não escondem colunas
 
 

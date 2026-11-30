@@ -22,11 +22,11 @@ A linha 1 mostra, em cada bloco de colunas, quem cuida dele.
 |---|---|---|
 | A a O | **Do CIGAM**: NF, série, emissão, vencimento, valor, saldo, nº do pedido, filial Vibra, tipo, material, status financeiro, data de pagamento, NF de devolução, nº do local de entrega, **NF de remessa** | O script. **Não edite**: tudo é reescrito na próxima atualização. Exceção: o **nº do pedido (G)** pode ser digitado quando está em branco (ver abaixo). |
 | P | **Cliente final** | Fórmula. Vem da aba **Locais de entrega** (ver abaixo). |
-| Q a U | **Emissão preenche**: status entrega, NF comodato Vibra, data da instalação, data da entrega / NF assinada, obs. Emissão | Emissão / operacional |
-| V | **Financeiro preenche**: obs. financeiro | Financeiro |
-| W e X | **Automático**: dias em atraso, próxima ação | Fórmulas |
+| Q a V | **Emissão preenche**: status entrega, NF comodato Vibra, data da instalação, data da entrega / NF assinada, **link Pipe NF assinada**, obs. Emissão | Emissão / operacional |
+| W e X | **Financeiro preenche**: **NF assinada enviada** (data), obs. financeiro | Financeiro (a data também é preenchida pelo Baixar em Excel, ver abaixo) |
+| Y e Z | **Automático**: dias em atraso, próxima ação | Fórmulas |
 
-O que o time escreve em Q a V fica preso à NF (número + série): pode reordenar
+O que o time escreve em Q a X fica preso à NF (número + série): pode reordenar
 ou filtrar à vontade que, na atualização, cada informação volta pra linha
 certa.
 
@@ -64,8 +64,8 @@ Calculado pelo script a partir do título no CIGAM:
 
 O **Status entrega** (coluna Q) segue a esteira do operacional: entrega,
 instalação e o **comodato da Vibra** assinado pelo cliente final. O Financeiro
-só cobra a Vibra depois do comodato assinado. A **Próxima ação** (coluna X) se
-ajusta sozinha:
+só cobra a Vibra depois do comodato assinado **e com a NF assinada no Pipe**. A
+**Próxima ação** (coluna Z) se ajusta sozinha:
 
 | Status entrega | Próxima ação (se a NF está em aberto) |
 |---|---|
@@ -79,11 +79,24 @@ ajusta sozinha:
 | Problema na entrega | Emissão: resolver entrega |
 | Não se aplica | Financeiro: cobrar Vibra |
 
+Com **Comodato assinado** ou **Não instalado, comodato assinado** e a coluna
+**Link Pipe NF assinada** (U) em branco, a próxima ação fica **Emissão: anexar
+NF assinada no Pipe**: a NF só vai para a cobrança (e para o controle da
+Vibra) quando o link estiver preenchido.
+
 Ao lado do status, o operacional preenche a **NF comodato Vibra** (coluna R, a
 NF que a própria Vibra emite em comodato para o cliente final; não vem do
 CIGAM), a **Data instalação** (S) e a **Data entrega / NF assinada** (T, ex.: a
 data em que as NFs assinadas foram enviadas). Observações sem data ("Vamos
-coletar no dia da instalação") vão em Obs. Emissão (U).
+coletar no dia da instalação") vão em Obs. Emissão (V). Com o comodato assinado,
+a Emissão cola em **Link Pipe NF assinada** (U) o link da NF assinada no Pipe.
+
+O Financeiro tem a coluna **NF assinada enviada** (W): a data em que a NF
+assinada foi para a Vibra. Ao baixar o Excel com o filtro **Atualizar o
+controle da Vibra**, o script entende que o arquivo foi para a Vibra junto com
+as NFs assinadas e preenche a data de hoje em todas as NFs do arquivo que têm
+o link e ainda estavam sem data (o arquivo já sai com essa data). NF de
+mensalidade ("Não se aplica"), sem NF assinada, fica em branco.
 
 - NF nova e em aberto entra como **A validar**. Serviço e mensalidade entram
   como **Não se aplica**.
@@ -146,11 +159,11 @@ hora; um aviso no canto da tela mostra quantas NFs ficaram e o valor. A linha
 | Opção | Mostra |
 |---|---|
 | Todas as NFs | Tira o filtro e mostra todas as colunas |
-| **Atualizar o controle da Vibra** | Em aberto (ou pago parcial) com material entregue (qualquer etapa depois da entrega) ou "Não se aplica", **só com as colunas** A (NF), C (emissão), D (vencimento), F (saldo), G (pedido), H (filial), I (tipo), J (material), O (NF de remessa), P (cliente final), R (NF comodato Vibra), T (data entrega / NF assinada), V (obs. financeiro) e W (dias em atraso). As outras colunas ficam ocultas até escolher outra opção |
+| **Atualizar o controle da Vibra** | NFs com a próxima ação **Financeiro: cobrar Vibra**: em aberto (ou pago parcial), comodato assinado e com o link da NF assinada no Pipe, ou "Não se aplica". Tudo o que sai daqui vai para a Vibra junto com as NFs assinadas. **Só com as colunas** A (NF), C (emissão), D (vencimento), F (saldo), G (pedido), H (filial), I (tipo), J (material), O (NF de remessa), P (cliente final), R (NF comodato Vibra), T (data entrega / NF assinada), U (link Pipe, não vai no Excel), W (NF assinada enviada), X (obs. financeiro) e Y (dias em atraso). As outras colunas ficam ocultas até escolher outra opção |
 | Pendentes de pagamento | Todos os títulos em aberto ou pagos em parte, com ou sem entrega confirmada |
 | Pendentes entregues | Em aberto ou pago parcial, com material entregue (qualquer etapa depois da entrega) ou "Não se aplica". Cobrar só os que estão com a próxima ação "Financeiro: cobrar Vibra" (comodato assinado) |
 | Pendentes entregues em atraso | Os de cima com vencimento já passado |
-| Aguardando a Emissão | Em aberto (ou pago parcial) com entrega, instalação ou comodato ainda pendentes. Não mostra NF já paga nem as que já estão ok para cobrança (próxima ação "Financeiro: cobrar Vibra"). Esconde as colunas B, C, D, E, H, K, L, M e N (série, emissão, vencimento, valor, filial, status financeiro, data de pagamento, NF de devolução e nº do local) até escolher outra opção |
+| Aguardando a Emissão | NFs com a próxima ação da Emissão: em aberto (ou pago parcial) com entrega, instalação ou comodato pendentes, ou comodato assinado ainda sem o link da NF assinada no Pipe. Não mostra NF já paga nem as que já estão ok para cobrança. Esconde as colunas B, C, D, E, H, K, L, M, N e W (série, emissão, vencimento, valor, filial, status financeiro, data de pagamento, NF de devolução, nº do local e NF assinada enviada) até escolher outra opção |
 | Pagos | Todas as NFs com status Pago |
 | Pagos no período | Pagas entre as datas de **E1** ("de") e **F1** ("até"), pela data de pagamento (coluna L). Sem datas, usa o mês atual. Mudou a data, o filtro se refaz |
 | Canceladas / devolvidas | Canceladas, devolvidas, abatidas e baixas por perda |
@@ -165,7 +178,9 @@ este ano) e o resumo de quantidade, valor e saldo em aberto.
 aparecendo: as NFs do filtro, as colunas visíveis e a linha de totais (a linha
 1, com o filtro rápido e o título, não vai). Também pelo menu **Controle Vibra
 > Baixar em Excel o que está na tela**. Para mandar à Vibra: escolha
-**Atualizar o controle da Vibra** em A1 e baixe.
+**Atualizar o controle da Vibra** em A1 e baixe. O link do Pipe fica de fora do
+arquivo, e a coluna NF assinada enviada é preenchida com a data de hoje (ver
+acima): mande o arquivo junto com as NFs assinadas.
 
 Cuidados:
 - O filtro (e as colunas ocultas do "Atualizar o controle da Vibra") vale
@@ -181,11 +196,14 @@ Cuidados:
 - **Emissão / operacional**: filtro **Aguardando a Emissão**. Para cada NF,
   avance o status de entrega (Q) na esteira e preencha a NF comodato da Vibra
   (R) e a data da instalação (S). Quando o comodato voltar assinado, marque
-  **Comodato assinado** e informe a data (T). Detalhes vão em Obs. Emissão (U).
-- **Financeiro**: filtro **Pendentes entregues em atraso**, cobrando a Vibra
-  nas NFs com a próxima ação "Financeiro: cobrar Vibra" (comodato assinado); **Pendentes de pagamento** para a visão de tudo que está em aberto e
-  **Pagos no período** para conferir os recebimentos. Anotações em
-  Obs. financeiro (V).
+  **Comodato assinado**, informe a data (T) e cole o link da NF assinada no
+  Pipe (U). Detalhes vão em Obs. Emissão (V).
+- **Financeiro**: filtro **Atualizar o controle da Vibra** para mandar à Vibra
+  o controle (Baixar em Excel) junto com as NFs assinadas, pegas pelos links
+  da coluna U; a data de envio (W) é preenchida sozinha. **Pendentes entregues
+  em atraso** e **Pendentes de pagamento** para a visão de tudo que está em
+  aberto e **Pagos no período** para conferir os recebimentos. Anotações em
+  Obs. financeiro (X).
 
 ## Dúvidas comuns
 

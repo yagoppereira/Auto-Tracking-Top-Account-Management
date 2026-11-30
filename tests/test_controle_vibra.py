@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -230,9 +231,15 @@ def test_valores_da_aba_tem_texto_protegido_e_formulas_no_cabecalho():
 def test_formulas_apontam_pras_colunas_certas():
     assert cv._letra("Status financeiro") == "K"
     assert cv._letra("Status entrega") == "Q"
-    assert cv._letra("Próxima ação") == "X"
+    assert cv._letra("Link Pipe NF assinada") == "U" and cv._letra("NF assinada enviada") == "W"
+    assert cv._letra("Próxima ação") == "Z"
     assert "K3:K" in cv.formula_dias_em_atraso() and "D3:D" in cv.formula_dias_em_atraso()
     assert "VLOOKUP(Q3:Q;Listas!$A$2:$B$20" in cv.formula_proxima_acao()
+    # comodato assinado sem o link da NF assinada no Pipe ainda é com a Emissão
+    assert ('IF(((Q3:Q="Não instalado, comodato assinado")+(Q3:Q="Comodato assinado"))*(LEN(U3:U)=0);'
+            '"Emissão: anexar NF assinada no Pipe";') in cv.formula_proxima_acao()
+    fora_de_texto = re.sub(r'"[^"]*"', '""', cv.formula_proxima_acao(","))
+    assert ";" not in fora_de_texto.replace('{"";', "")  # só o separador de linhas do {}
 
 
 def test_resumo_cobre_todos_os_status_e_acoes():
@@ -242,7 +249,7 @@ def test_resumo_cobre_todos_os_status_e_acoes():
         assert status in rotulos
     for _, acao in cv.STATUS_ENTREGA_ACAO:
         assert acao in rotulos
-    assert cv.ACAO_SEM_TITULO in rotulos and cv.ACAO_SEM_STATUS in rotulos
+    assert cv.ACAO_SEM_TITULO in rotulos and cv.ACAO_SEM_STATUS in rotulos and cv.ACAO_ANEXAR_NF_ASSINADA in rotulos
     assert all(len(linha) == 4 for linha in resumo)
 
 
@@ -471,7 +478,7 @@ def test_cliente_final_e_formula_pela_aba_de_locais():
     assert "HSTACK(REGEXREPLACE('Locais de entrega'!$A:$A" in formula
     assert "MATCH(" not in formula  # não roda linha a linha no ARRAYFORMULA
     assert cv._letra("NF de remessa") == "O" and cv._letra("Cliente final") == "P"
-    assert cv._letra("Status entrega") == "Q" and cv._letra("Próxima ação") == "X"
+    assert cv._letra("Status entrega") == "Q" and cv._letra("Próxima ação") == "Z"
 
 
 def test_locais_sem_cadastro_listam_as_nfs():
@@ -504,7 +511,7 @@ def test_linha_de_totais_soma_so_as_linhas_visiveis_e_fica_fora_do_filtro():
     assert linha[cv.COLUNAS.index("Emissão")] == "=SUBTOTAL(103;A3:A41)"
     assert linha[cv.COLUNAS.index("Saldo em aberto (R$)")] == "=SUBTOTAL(109;F3:F41)"
     assert linha[cv.COLUNAS.index("Material")] == (
-        "=SUM(MAP(F3:F41;W3:W41;LAMBDA(v;d;IF(d>0;SUBTOTAL(109;v);0))))")
+        "=SUM(MAP(F3:F41;Y3:Y41;LAMBDA(v;d;IF(d>0;SUBTOTAL(109;v);0))))")
     # nada nas colunas de fórmula da linha 2 (O, T, U), que quebraria o ARRAYFORMULA
     for nome in [cv.COLUNA_CLIENTE_FINAL] + cv.COLUNAS_FORMULA:
         assert linha[cv.COLUNAS.index(nome)] == ""
