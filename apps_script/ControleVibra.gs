@@ -35,6 +35,10 @@ const ABA_LISTAS = 'Listas';
 // o que está em branco no controle e é limpa depois de usada
 const ABA_IMPORTACAO = 'Importar operacional';
 const HORA_AGENDAMENTO = 7;
+// versão do script, no título da linha 1 e no aviso da atualização: mostra
+// se a planilha está rodando o arquivo colado por último (sem salvar no
+// editor, o menu segue rodando a versão anterior)
+const VERSAO_SCRIPT = '2026-12-01';
 
 const STATUS_EM_ABERTO = 'Em aberto';
 const STATUS_PAGO_PARCIAL = 'Pago parcial';
@@ -366,7 +370,7 @@ function atualizarControleVibra() {
       abaImportacao.getRange(2, 1, abaImportacao.getLastRow() - 1, abaImportacao.getLastColumn()).clearContent();
     }
     planilha.toast(
-      `${tabela.length} NFs atualizadas a partir do CIGAM.` +
+      `${tabela.length} NFs atualizadas a partir do CIGAM (script ${VERSAO_SCRIPT}).` +
       (novos.length ? ` ${novos.length} local(is) de entrega novo(s) na aba "${ABA_LOCAIS}".` : '') +
       (importadas ? ` ${importadas} NF(s) completadas pela aba "${ABA_IMPORTACAO}".` : ''),
       'Controle Vibra', 10);
@@ -476,7 +480,8 @@ function gravarControle_(aba, tabela, agora, anterior) {
   const linha1 = aba.getRange(1, 1, 1, aba.getLastColumn()).getDisplayValues()[0];
   const colunaTitulo = Math.max(linha1.findIndex(v => String(v).startsWith('Do CIGAM')), 0) + 1;
   aba.getRange(1, colunaTitulo).setValue(
-    `Do CIGAM (extrator, atualizado em ${Utilities.formatDate(agora, fusoDaPlanilha_(), 'dd/MM/yyyy HH:mm')})`);
+    `Do CIGAM (extrator, atualizado em ${Utilities.formatDate(agora, fusoDaPlanilha_(), 'dd/MM/yyyy HH:mm')}`
+    + ` · script ${VERSAO_SCRIPT})`);
 }
 
 /** Volta as colunas do CIGAM (A até a NF de remessa) e as do time ao que
