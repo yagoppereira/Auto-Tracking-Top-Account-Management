@@ -123,12 +123,18 @@ const COLUNA_TITULO = 7;          // G: "Do CIGAM (...)" vai de G até o cliente
 // ============================================================================
 // Filtro rápido da linha 1
 // ============================================================================
-/** Gatilho simples: roda pra quem editar a planilha, sem autorização. Só
- * reage à lista e às datas do filtro rápido. */
+/** Gatilho simples: roda pra quem editar a planilha, sem autorização. Reage
+ * à lista e às datas do filtro rápido e ao link do Pipe colado nas NFs (vira
+ * o nº do card, clicável). */
 function onEdit(e) {
   if (!e || !e.range) return;
   const aba = e.range.getSheet();
-  if (aba.getName() !== ABA_CONTROLE || e.range.getRow() !== 1 || e.range.getColumn() > COLUNA_PERIODO_ATE) return;
+  if (aba.getName() !== ABA_CONTROLE) return;
+  if (e.range.getLastRow() >= PRIMEIRA_LINHA_DADOS && e.range.getLastColumn() > COLUNAS_DW.length + 1) {
+    linkarCardsEditados_(aba, e.range);
+    return;
+  }
+  if (e.range.getRow() !== 1 || e.range.getColumn() > COLUNA_PERIODO_ATE) return;
   try {
     let aviso = textoResumo(aplicarFiltroRapido_(aba));
     if (texto_(aba.getRange(1, 1).getValue()) === FILTROS_VIBRA.controle_vibra.rotulo) {
@@ -138,6 +144,14 @@ function onEdit(e) {
   } catch (erro) {
     aba.getParent().toast(erro.message, 'Filtro', 8);
   }
+}
+
+/** Link do Pipe colado em `editada`: só as células da coluna do link. */
+function linkarCardsEditados_(aba, editada) {
+  const coluna = colunaDoLinkPipefy_(aba);
+  if (!coluna || coluna < editada.getColumn() || coluna > editada.getLastColumn()) return;
+  const primeira = Math.max(editada.getRow(), PRIMEIRA_LINHA_DADOS);
+  linkarCardsPipefy_(aba, primeira, editada.getLastRow() - primeira + 1, coluna);
 }
 
 function aplicarFiltroRapido_(aba) {

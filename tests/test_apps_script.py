@@ -300,6 +300,20 @@ def test_proxima_acao_e_layout_iguais_nas_duas_versoes():
     assert saida["proxima_acao"] == [cv.formula_proxima_acao(","), cv.formula_proxima_acao(";")]
 
 
+def test_card_pipefy_e_formatos_iguais_nas_duas_versoes():
+    cards = ["https://app.pipefy.com/open-cards/1421431207", " 1421431207 ", 1421431207,
+             "https://app.pipefy.com/pipes/306#cards/987654", "ver com o Fulano", ""]
+    colunas = {nome: i for i, nome in enumerate(cv.COLUNAS)}
+    saida = _rodar_node({"filtros": {"colunas": colunas, "linhas": [], "de": "2026-09-01", "ate": "2026-09-30",
+                                     "cards": cards}})
+    assert saida["cards"] == [cv.card_pipefy(c) for c in cards] == [
+        "1421431207", "1421431207", "1421431207", "987654", "ver com o Fulano", ""]
+    assert saida["categorias"] == cv.CATEGORIA_COLUNAS
+    assert set(saida["categorias"]) <= set(cv.COLUNAS)
+    assert {c: [a.upper(), q, n] for c, (a, q, n) in saida["formatos"].items()} == {
+        c: list(f) for c, f in cv.FORMATOS_CATEGORIA.items()}
+
+
 def test_aguardando_a_emissao_esconde_b_c_d_e_h_k_l_m_n_w():
     colunas = {nome: i for i, nome in enumerate(cv.COLUNAS)}
     saida = _rodar_node({"filtros": {"colunas": colunas, "linhas": [], "de": "2026-09-01", "ate": "2026-09-30"}})

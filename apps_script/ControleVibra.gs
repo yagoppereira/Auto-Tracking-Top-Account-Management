@@ -86,6 +86,9 @@ const ACAO_SEM_STATUS = 'Preencher status entrega';
 const ACAO_ENCERRADA = 'Encerrada';
 const ACAO_COBRAR_VIBRA = 'Financeiro: cobrar Vibra';
 const ACAO_ANEXAR_NF_ASSINADA = 'Emissão: anexar NF assinada no Pipe';
+// o link da NF assinada é o do card no Pipefy: a planilha guarda e mostra só
+// o nº do card, com o link pro card
+const URL_CARD_PIPEFY = 'https://app.pipefy.com/open-cards/';
 // status da lista anterior -> etapa equivalente da esteira
 const MIGRACAO_STATUS_ENTREGA = {
   'Aguardando entrega': 'Não entregue',
@@ -108,6 +111,29 @@ const COLUNAS_MANUAIS = ['Status entrega', 'NF comodato Vibra', 'Data instalaç�
   'Link Pipe NF assinada', 'Obs. Emissão', 'NF assinada enviada', 'Obs. financeiro'];
 // colunas de data do time (formato e validação de data)
 const COLUNAS_DATA_MANUAIS = ['Data instalação', 'Data entrega / NF assinada', 'NF assinada enviada'];
+// formato dos dados de cada coluna (mesma tabela de controle_vibra.py),
+// reaplicado a cada atualização: cor, fonte e fundo colados de outra planilha
+// somem. Coluna fora da tabela é "texto".
+const CATEGORIA_COLUNAS = {
+  'NF': 'numero', 'Série': 'centro', 'Emissão': 'data', 'Vencimento': 'data',
+  'Valor (R$)': 'moeda', 'Saldo em aberto (R$)': 'moeda', 'Nº Pedido Vibra': 'centro',
+  'Filial Vibra (CNPJ)': 'centro', 'Material': 'quebra', 'Data pagamento / baixa': 'data',
+  'NF de devolução': 'centro', 'Local de entrega (nº)': 'centro', 'NF de remessa': 'centro',
+  'Cliente final': 'quebra', 'Status entrega': 'quebra', 'NF comodato Vibra': 'codigo',
+  'Data instalação': 'data', 'Data entrega / NF assinada': 'data', 'Link Pipe NF assinada': 'centro',
+  'Obs. Emissão': 'quebra', 'NF assinada enviada': 'data', 'Obs. financeiro': 'quebra',
+  'Dias em atraso': 'numero', 'Próxima ação': 'quebra',
+};
+// categoria -> [alinhamento, quebra o texto, formato de número ou null = não mexe]
+const FORMATOS_CATEGORIA = {
+  texto: ['left', false, null],
+  quebra: ['left', true, null],
+  centro: ['center', false, null],
+  codigo: ['center', false, '@'],
+  numero: ['center', false, '0'],
+  data: ['center', false, 'dd/mm/yyyy'],
+  moeda: ['right', false, '[$R$ -416]#,##0.00'],
+};
 // coluna que a Emissão preenchia à mão antes de virar fórmula: o que foi
 // digitado e não bate com a aba Locais de entrega vai pra Obs. Emissão
 const COLUNA_CLIENTE_FINAL_DIGITADO = 'Cliente final / local de entrega';
@@ -430,6 +456,7 @@ function gravarControle_(aba, tabela, agora, anterior) {
   } catch (erro) {
     const nfs = restaurarAnterior_(aba, anterior);
     aplicarValidacoesManuais_(aba, Math.max(nfs, 1));
+    linkarCardsPipefy_(aba, PRIMEIRA_LINHA_DADOS, nfs);
     if (nfs) gravarLinhaTotal_(aba, nfs);
     ajustarFiltro_(aba, PRIMEIRA_LINHA_DADOS + Math.max(nfs, 1) - 1);
     throw new Error(`Não consegui gravar o controle (${erro.message}). A aba voltou ao que estava antes `
@@ -441,6 +468,8 @@ function gravarControle_(aba, tabela, agora, anterior) {
   totaisAntigos.filter(r => r !== linhaTotalNova && r !== PRIMEIRA_LINHA_DADOS).forEach(r =>
     aba.getRange(PRIMEIRA_LINHA_DADOS, 1, 1, COLUNAS_PLANILHA.length)
       .copyFormatToRange(aba, 1, COLUNAS_PLANILHA.length, r, r));
+  padronizarFormatacao_(aba, tabela.length);
+  linkarCardsPipefy_(aba, PRIMEIRA_LINHA_DADOS, tabela.length);
   if (tabela.length) gravarLinhaTotal_(aba, tabela.length);
   ajustarFiltro_(aba, linhaTotalNova - 1);
   // o título fica em A1 ou, com o filtro rápido montado (FiltrosVibra.gs), em G1
@@ -476,6 +505,52 @@ function aplicarValidacoesManuais_(aba, qtd) {
   COLUNAS_DATA_MANUAIS.forEach(nome => faixa(nome).setDataValidation(
     SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false)
       .setHelpText('Informe uma data (dd/mm/aaaa)').build()));
+}
+
+/** Formato de cada coluna nas linhas das NFs (CATEGORIA_COLUNAS): fonte,
+ * cor e fundo voltam ao padrão (o fundo alternado é o das faixas da aba). */
+function padronizarFormatacao_(aba, qtd) {
+  if (!qtd) return;
+  aba.getRange(PRIMEIRA_LINHA_DADOS, 1, qtd, COLUNAS_PLANILHA.length)
+    .setFontFamily('Arial').setFontSize(10).setFontColor('#000000').setBackground(null)
+    .setFontWeight('normal').setFontStyle('normal').setFontLine('none').setVerticalAlignment('middle');
+  const ultima = PRIMEIRA_LINHA_DADOS + qtd - 1;
+  Object.keys(FORMATOS_CATEGORIA).forEach(categoria => {
+    const faixas = COLUNAS_PLANILHA.filter(nome => (CATEGORIA_COLUNAS[nome] || 'texto') === categoria)
+      .map(nome => `${letraDe_(nome)}${PRIMEIRA_LINHA_DADOS}:${letraDe_(nome)}${ultima}`);
+    if (!faixas.length) return;
+    const [alinhamento, quebra, numero] = FORMATOS_CATEGORIA[categoria];
+    const lista = aba.getRangeList(faixas).setHorizontalAlignment(alinhamento)
+      .setWrapStrategy(quebra ? SpreadsheetApp.WrapStrategy.WRAP : SpreadsheetApp.WrapStrategy.CLIP);
+    if (numero) lista.setNumberFormat(numero);
+  });
+}
+
+/** Coluna do link do Pipe nas linhas `primeira` a `primeira + qtd - 1`: o
+ * que foi colado vira só o nº do card, com o link pro card. Roda na
+ * atualização e no onEdit (FiltrosVibra.gs), assim que alguém cola o link. */
+function linkarCardsPipefy_(aba, primeira, qtd, coluna) {
+  coluna = coluna || colunaDoLinkPipefy_(aba);
+  if (!coluna || qtd <= 0) return;
+  const faixa = aba.getRange(primeira, coluna, qtd, 1);
+  const atuais = faixa.getRichTextValues();
+  let mudou = false;
+  const novos = atuais.map(([rico]) => {
+    const texto = rico ? rico.getText() : '';
+    const card = cardPipefy(rico && rico.getLinkUrl() ? rico.getLinkUrl() : texto);
+    if (!/^\d+$/.test(card)) return [rico];
+    const url = URL_CARD_PIPEFY + card;
+    if (texto === card && rico.getLinkUrl() === url) return [rico];
+    mudou = true;
+    return [SpreadsheetApp.newRichTextValue().setText(card).setLinkUrl(url).build()];
+  });
+  if (mudou) faixa.setRichTextValues(novos);
+}
+
+/** Coluna (a partir de 1) do link do Pipe pelo cabeçalho; 0 se não tem. */
+function colunaDoLinkPipefy_(aba) {
+  return aba.getRange(PRIMEIRA_LINHA_DADOS - 1, 1, 1, aba.getLastColumn()).getDisplayValues()[0]
+    .indexOf('Link Pipe NF assinada') + 1;
 }
 
 /** Linha de totais pra `qtd` NFs (linhas 3 em diante), com o separador de
@@ -864,8 +939,13 @@ function selecionarLinhas(controle, manuais, desde) {
   const tempo = d => (d ? d.getTime() : Infinity);
   const abertas = selecionado.filter(aberta)
     .sort((a, b) => (tempo(a['Vencimento']) - tempo(b['Vencimento'])) || (tempo(a['Emissão']) - tempo(b['Emissão'])));
+  // encerradas: da paga (ou baixada) mais recente pra mais antiga; sem data
+  // de baixa vão pro fim, pela emissão
+  const recente = d => (d ? d.getTime() : -Infinity);
+  const desc = (x, y) => (x === y ? 0 : y - x);
   const fechadas = selecionado.filter(l => !aberta(l))
-    .sort((a, b) => tempo(b['Emissão']) - tempo(a['Emissão']));
+    .sort((a, b) => desc(recente(a['Data pagamento / baixa']), recente(b['Data pagamento / baixa']))
+      || desc(recente(a['Emissão']), recente(b['Emissão'])));
   return abertas.concat(fechadas);
 }
 
@@ -964,6 +1044,7 @@ function mesclarManuais(selecionado, manuais, locais, importados) {
     Object.keys(importado).forEach(nome => {
       if (!texto_(linha[nome])) linha[nome] = importado[nome];
     });
+    linha['Link Pipe NF assinada'] = cardPipefy(linha['Link Pipe NF assinada']);
     const cliente = locais[chaveLocal(linha['Filial Vibra (CNPJ)'], linha['Local de entrega (nº)'])] || '';
     linha[COLUNA_CLIENTE_FINAL] = cliente;
     const digitado = anterior ? anterior[COLUNA_CLIENTE_FINAL_DIGITADO] || '' : '';
@@ -973,6 +1054,15 @@ function mesclarManuais(selecionado, manuais, locais, importados) {
     }
     return linha;
   });
+}
+
+/** Nº do card a partir do que foi colado na coluna do link (o link do card,
+ * "https://app.pipefy.com/open-cards/1421431207", ou só o número). Outro
+ * texto fica como está. */
+function cardPipefy(valor) {
+  const texto = texto_(valor);
+  const achado = texto.match(/cards\/(\d+)/i);
+  return achado ? achado[1] : texto;
 }
 
 function montarTabela(linhasDw, valoresAba, desde, valoresLocais, valoresImportacao) {

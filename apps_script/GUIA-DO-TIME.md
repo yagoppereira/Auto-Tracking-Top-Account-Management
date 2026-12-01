@@ -30,6 +30,14 @@ O que o time escreve em Q a X fica preso à NF (número + série): pode reordena
 ou filtrar à vontade que, na atualização, cada informação volta pra linha
 certa.
 
+Ordem das linhas: primeiro as NFs em aberto, pelo vencimento; depois as
+encerradas, da paga (ou baixada) mais recente para a mais antiga.
+
+A cada atualização o script padroniza a formatação das linhas das NFs (fonte
+Arial 10, alinhamento e formato de cada coluna). Cor, fonte ou fundo colados de
+outra planilha somem na próxima atualização; os destaques automáticos (NF
+encerrada em cinza, próxima ação colorida, atraso em vermelho) continuam.
+
 ## Linha de totais
 
 Logo abaixo da última NF fica uma linha amarela de **TOTAL**, que acompanha o
@@ -89,7 +97,10 @@ NF que a própria Vibra emite em comodato para o cliente final; não vem do
 CIGAM), a **Data instalação** (S) e a **Data entrega / NF assinada** (T, ex.: a
 data em que as NFs assinadas foram enviadas). Observações sem data ("Vamos
 coletar no dia da instalação") vão em Obs. Emissão (V). Com o comodato assinado,
-a Emissão cola em **Link Pipe NF assinada** (U) o link da NF assinada no Pipe.
+a Emissão cola em **Link Pipe NF assinada** (U) o link do card no Pipefy (ex.:
+`https://app.pipefy.com/open-cards/1421431207`). Assim que é colado, a célula
+passa a mostrar só o nº do card (1421431207), clicável. Colar só o número
+também funciona.
 
 O Financeiro tem a coluna **NF assinada enviada** (W): a data em que a NF
 assinada foi para a Vibra. Ao baixar o Excel com o filtro **Atualizar o

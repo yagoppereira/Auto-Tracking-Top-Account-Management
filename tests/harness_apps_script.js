@@ -13,7 +13,7 @@ const codigo = ['ControleVibra.gs', 'FiltrosVibra.gs']
 vm.runInContext(codigo + '\nthis.__api = {montarTabela, linhasParaPlanilha, locaisSemCadastro, lerLocaisEntrega, '
   + 'SQL_NOTAS_VIBRA, linhaTotal, valoresAbaListas, FILTROS_VIBRA, formulaFiltro, resumirFiltro, OPCOES_FILTRO_RAPIDO, opcaoDoRotulo, '
   + 'textoResumo, colunasAOcultar, COLUNAS_CONTROLE_VIBRA, partesXlsx, colunasVisiveis, formulaProximaAcao, '
-  + 'COLUNAS_PLANILHA};', contexto);
+  + 'COLUNAS_PLANILHA, cardPipefy, CATEGORIA_COLUNAS, FORMATOS_CATEGORIA};', contexto);
 const api = contexto.__api;
 
 const entrada = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -49,6 +49,9 @@ if (entrada.xlsx) {
     ocultas_pagos: api.colunasVisiveis(api.FILTROS_VIBRA.pagos, colunas),
     proxima_acao: [',', ';'].map(s => api.formulaProximaAcao(s)),
     colunas_planilha: Array.from(api.COLUNAS_PLANILHA),
+    cards: (entrada.filtros.cards || []).map(api.cardPipefy),
+    categorias: Object.assign({}, api.CATEGORIA_COLUNAS),
+    formatos: JSON.parse(JSON.stringify(api.FORMATOS_CATEGORIA)),
   }));
 } else if (entrada.somente_sql) {
   process.stdout.write(JSON.stringify({ sql: api.SQL_NOTAS_VIBRA }));

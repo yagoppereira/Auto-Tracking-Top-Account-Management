@@ -78,10 +78,13 @@ SUBTOTAL, que só conta as linhas visíveis no filtro. O filtro da aba vai até 
 última NF, pra linha de totais não ser escondida por ele; a cada atualização o
 script move a linha, ajusta o filtro e reaplica o filtro rápido de A1.
 
-O script só grava valores, mais a fórmula da Próxima ação (Z2), regravada a
-cada atualização: a formatação, as listas suspensas e as fórmulas das colunas P
-e Y (linha 2) já estão na planilha. Para refazer a formatação do
-zero, rode o extrator em Python (`controle_vibra.py`), que reaplica o layout.
+O script grava os valores, a fórmula da Próxima ação (Z2) e o formato das
+linhas das NFs (`CATEGORIA_COLUNAS`, a mesma tabela do Python), refeitos a cada
+atualização; o link do Pipe vira o nº do card com link (na atualização e no
+`onEdit`, quando alguém cola). As encerradas ficam da paga mais recente para a
+mais antiga. O resto da formatação (cabeçalho, faixas, destaques), as listas
+suspensas e as fórmulas das colunas P e Y (linha 2) já estão na planilha. Para
+refazer a formatação do zero, rode o extrator em Python (`controle_vibra.py`), que reaplica o layout.
 
 ## Erros comuns
 

@@ -186,6 +186,30 @@ def test_selecao_mantem_recentes_abertas_e_as_que_ja_estao_na_planilha():
     assert list(selecionado["NF"]) == ["17000", "21897", "21903", "25272", "18240"]
 
 
+def test_encerradas_da_paga_mais_recente_pra_mais_antiga():
+    controle = cv.montar_controle(pd.DataFrame([
+        nf_dw(nf="38055", serie="S1", emissao=date(2026, 10, 6), pago=Decimal("35861.37"),
+              data_baixa=date(2026, 10, 15)),
+        nf_dw(nf="25263", emissao=date(2026, 8, 13), pago=Decimal("35861.37"), data_baixa=date(2026, 11, 4)),
+        nf_dw(nf="30004", emissao=date(2026, 9, 1), status="5", data_cancelamento="05/09/2026",
+              total_nf=None),  # cancelada, sem data de baixa: vai pro fim
+        nf_dw(nf="24961", emissao=date(2026, 7, 29), pago=Decimal("35861.37"), data_baixa=date(2026, 11, 25)),
+        nf_dw(nf="21897"),  # aberta: continua em cima
+    ]))
+    selecionado = cv.selecionar_linhas(controle, {}, date(2026, 1, 1))
+    assert list(selecionado["NF"]) == ["21897", "24961", "25263", "38055", "30004"]
+
+
+def test_link_do_pipe_vira_o_numero_do_card_clicavel():
+    manuais = {("21897", "2"): {"Link Pipe NF assinada": "https://app.pipefy.com/open-cards/1421431207"}}
+    final = cv.mesclar_manuais(cv.montar_controle(pd.DataFrame([nf_dw()])), manuais)
+    assert final.loc[0, "Link Pipe NF assinada"] == "1421431207"
+    linha = cv.valores_aba_controle(final, datetime(2026, 12, 1))[2]
+    assert linha[cv.COLUNAS.index("Link Pipe NF assinada")] == (
+        '=HYPERLINK("https://app.pipefy.com/open-cards/1421431207";"1421431207")')
+    assert cv.link_card_pipefy("ver com o Fulano") == "ver com o Fulano" and cv.link_card_pipefy("") == ""
+
+
 def test_mescla_devolve_preenchimento_e_inicia_status_entrega():
     manuais = cv.ler_preenchimento_manual(planilha_layout_antigo())
     selecionado = cv.selecionar_linhas(controle_exemplo(), manuais, date(2026, 1, 1))

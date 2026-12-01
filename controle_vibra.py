@@ -125,6 +125,10 @@ ACAO_SEM_TITULO = "Financeiro: conferir título no CIGAM"
 ACAO_SEM_STATUS = "Preencher status entrega"
 ACAO_COBRAR_VIBRA = "Financeiro: cobrar Vibra"
 ACAO_ANEXAR_NF_ASSINADA = "Emissão: anexar NF assinada no Pipe"
+# o link da NF assinada é o do card no Pipefy: a planilha guarda e mostra só
+# o nº do card, com o link pro card
+URL_CARD_PIPEFY = "https://app.pipefy.com/open-cards/"
+_RE_CARD_PIPEFY = re.compile(r"cards/(\d+)", re.IGNORECASE)
 ACAO_ENCERRADA = "Encerrada"
 LOCAL_SEM_CADASTRO = "Cadastrar na aba Locais de entrega"
 
@@ -149,6 +153,29 @@ COLUNAS_FINANCEIRO = ["NF assinada enviada", "Obs. financeiro"]
 COLUNAS_MANUAIS = COLUNAS_EMISSAO + COLUNAS_FINANCEIRO
 COLUNAS_FORMULA = ["Dias em atraso", "Próxima ação"]
 COLUNAS = COLUNAS_DW + [COLUNA_CLIENTE_FINAL] + COLUNAS_MANUAIS + COLUNAS_FORMULA
+# formato dos dados de cada coluna (mesma tabela no ControleVibra.gs, que
+# repadroniza a cada atualização: cor, fonte e fundo colados de outra
+# planilha somem). Coluna fora da tabela é "texto".
+CATEGORIA_COLUNAS = {
+    "NF": "numero", "Série": "centro", "Emissão": "data", "Vencimento": "data",
+    "Valor (R$)": "moeda", "Saldo em aberto (R$)": "moeda", "Nº Pedido Vibra": "centro",
+    "Filial Vibra (CNPJ)": "centro", "Material": "quebra", "Data pagamento / baixa": "data",
+    "NF de devolução": "centro", "Local de entrega (nº)": "centro", "NF de remessa": "centro",
+    COLUNA_CLIENTE_FINAL: "quebra", "Status entrega": "quebra", "NF comodato Vibra": "codigo",
+    "Data instalação": "data", "Data entrega / NF assinada": "data", "Link Pipe NF assinada": "centro",
+    "Obs. Emissão": "quebra", "NF assinada enviada": "data", "Obs. financeiro": "quebra",
+    "Dias em atraso": "numero", "Próxima ação": "quebra",
+}
+# categoria -> (alinhamento, quebra o texto, formato de número ou None = não mexe)
+FORMATOS_CATEGORIA = {
+    "texto": ("LEFT", False, None),
+    "quebra": ("LEFT", True, None),
+    "centro": ("CENTER", False, None),
+    "codigo": ("CENTER", False, "@"),
+    "numero": ("CENTER", False, "0"),
+    "data": ("CENTER", False, "dd/mm/yyyy"),
+    "moeda": ("RIGHT", False, "[$R$ -416]#,##0.00"),
+}
 # filtro rápido na linha 1 (congelada, fica sempre à vista): lista em A1:D1
 # e período em E1 / F1. Quem aplica é o onEdit do apps_script/FiltrosVibra.gs;
 # os rótulos têm que ser os mesmos de lá (conferido em tests/test_apps_script.py)
@@ -556,7 +583,8 @@ def selecionar_linhas(controle: pd.DataFrame, manuais: dict, desde: date) -> pd.
     """Entra na planilha: NF emitida desde `desde`, NF ainda em aberto
     (qualquer data) e NF que já está na planilha (pra não sumir com o que o
     time anotou). Ordem: abertas primeiro, por vencimento; depois as
-    encerradas, da mais recente pra mais antiga."""
+    encerradas, da paga (ou baixada) mais recente pra mais antiga e, sem
+    data de baixa, pela emissão."""
     if controle.empty:
         return controle
     chaves = controle.apply(lambda l: chave_nf(l["NF"], l["Série"]), axis=1)
@@ -570,9 +598,12 @@ def selecionar_linhas(controle: pd.DataFrame, manuais: dict, desde: date) -> pd.
     selecionado["_aberta"] = selecionado["Status financeiro"].isin(STATUS_ABERTOS)
     selecionado["_venc"] = pd.to_datetime(selecionado["Vencimento"], errors="coerce")
     selecionado["_emis"] = pd.to_datetime(selecionado["Emissão"], errors="coerce")
+    selecionado["_baixa"] = pd.to_datetime(selecionado["Data pagamento / baixa"], errors="coerce")
     abertas = selecionado[selecionado["_aberta"]].sort_values(["_venc", "_emis"], na_position="last")
-    fechadas = selecionado[~selecionado["_aberta"]].sort_values("_emis", ascending=False)
-    return pd.concat([abertas, fechadas]).drop(columns=["_aberta", "_venc", "_emis"]).reset_index(drop=True)
+    fechadas = selecionado[~selecionado["_aberta"]].sort_values(["_baixa", "_emis"], ascending=False,
+                                                                 na_position="last", kind="stable")
+    return (pd.concat([abertas, fechadas]).drop(columns=["_aberta", "_venc", "_emis", "_baixa"])
+            .reset_index(drop=True))
 
 
 CABECALHO_LOCAIS = ["Filial Vibra (CNPJ)", "Local de entrega (nº)", "Cliente final",
@@ -659,6 +690,22 @@ def ler_importacao(valores_aba: list) -> dict:
     return importados
 
 
+def card_pipefy(valor) -> str:
+    """Nº do card a partir do que foi colado na coluna do link (o link do card,
+    "https://app.pipefy.com/open-cards/1421431207", ou só o número). Outro
+    texto fica como está."""
+    texto = _str(valor)
+    achado = _RE_CARD_PIPEFY.search(texto)
+    return achado.group(1) if achado else texto
+
+
+def link_card_pipefy(card) -> str:
+    """Célula do link: o nº do card, clicável (HYPERLINK, gravado com
+    USER_ENTERED na planilha pt_BR)."""
+    card = _str(card)
+    return f'=HYPERLINK("{URL_CARD_PIPEFY}{card}";"{card}")' if card.isdigit() else card
+
+
 def mesclar_manuais(selecionado: pd.DataFrame, manuais: dict, locais: dict = None,
                     importados: dict = None) -> pd.DataFrame:
     """Põe as colunas manuais de volta em cada NF. O nº do pedido digitado à
@@ -689,6 +736,7 @@ def mesclar_manuais(selecionado: pd.DataFrame, manuais: dict, locais: dict = Non
         for nome, valor in importado.items():
             if not _str(linha[nome]):
                 resultado.at[indice, nome] = valor
+    resultado["Link Pipe NF assinada"] = resultado["Link Pipe NF assinada"].map(card_pipefy)
     resultado[COLUNA_CLIENTE_FINAL] = ""
     for indice, linha in resultado.iterrows():
         cliente = locais.get(chave_local(linha["Filial Vibra (CNPJ)"], linha["Local de entrega (nº)"]), "")
@@ -795,7 +843,8 @@ def valores_aba_controle(df: pd.DataFrame, atualizado_em: datetime) -> list:
             else int(linha["Local de entrega (nº)"]),
             _texto(linha["NF de remessa"]),
             "",
-            *[linha[nome] for nome in COLUNAS_MANUAIS],
+            *[link_card_pipefy(linha[nome]) if nome == "Link Pipe NF assinada" else linha[nome]
+              for nome in COLUNAS_MANUAIS],
             "", "",
         ])
     if len(df):
@@ -1042,23 +1091,15 @@ def requests_formatacao_controle(sheet_id: int, total_linhas: int, regras_condic
                         "userEnteredFormat.textFormat,userEnteredFormat.horizontalAlignment,"
                         "userEnteredFormat.wrapStrategy"))
 
-    moeda = {"numberFormat": {"type": "CURRENCY", "pattern": "[$R$ -416]#,##0.00"}}
-    data = {"numberFormat": {"type": "DATE", "pattern": "dd/mm/yyyy"}, "horizontalAlignment": "CENTER"}
-    centro = {"horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0"}}
-    for nome in ("Valor (R$)", "Saldo em aberto (R$)"):
-        req.append(_formato(dados(idx[nome], idx[nome] + 1), moeda, "userEnteredFormat.numberFormat"))
-    for nome in ("Emissão", "Vencimento", "Data pagamento / baixa", "Data instalação", "Data entrega / NF assinada",
-                 "NF assinada enviada"):
-        req.append(_formato(dados(idx[nome], idx[nome] + 1), data,
-                            "userEnteredFormat.numberFormat,userEnteredFormat.horizontalAlignment"))
-    for nome in ("NF", "Dias em atraso"):
-        req.append(_formato(dados(idx[nome], idx[nome] + 1), centro,
-                            "userEnteredFormat.numberFormat,userEnteredFormat.horizontalAlignment"))
-    req.append(_formato(dados(idx["Série"], idx["Série"] + 1), {"horizontalAlignment": "CENTER"},
-                        "userEnteredFormat.horizontalAlignment"))
-    for nome in ("Material", COLUNA_CLIENTE_FINAL, "Obs. Emissão", "Obs. financeiro"):
-        req.append(_formato(dados(idx[nome], idx[nome] + 1), {"wrapStrategy": "WRAP"},
-                            "userEnteredFormat.wrapStrategy"))
+    tipos_numero = {"@": "TEXT", "0": "NUMBER", "dd/mm/yyyy": "DATE", "[$R$ -416]#,##0.00": "CURRENCY"}
+    for nome in COLUNAS:
+        alinhamento, quebra, numero = FORMATOS_CATEGORIA[CATEGORIA_COLUNAS.get(nome, "texto")]
+        formato = {"horizontalAlignment": alinhamento, "wrapStrategy": "WRAP" if quebra else "CLIP"}
+        campos = "userEnteredFormat.horizontalAlignment,userEnteredFormat.wrapStrategy"
+        if numero:
+            formato["numberFormat"] = {"type": tipos_numero[numero], "pattern": numero}
+            campos += ",userEnteredFormat.numberFormat"
+        req.append(_formato(dados(idx[nome], idx[nome] + 1), formato, campos))
 
     # a visão "Atualizar o controle da Vibra" oculta colunas: o filtro volta
     # pra "Todas as NFs", então as colunas voltam todas
